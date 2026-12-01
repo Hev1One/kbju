@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ru"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="КБЖУ">
+<meta name="theme-color" content="#2f9e5b">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>КБЖУ</title>
+<style>
+:root{--bg:#f3f5f2;--card:#fff;--tx:#1b1f1c;--mu:#667069;--ac:#2f9e5b;--bd:#e1e5e0;--red:#d64545;--bar:#e4e8e3}
+@media(prefers-color-scheme:dark){:root{--bg:#111412;--card:#1b1f1c;--tx:#eaeeea;--mu:#9aa49c;--ac:#3cc274;--bd:#2b312d;--red:#ef6b6b;--bar:#2b312d}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--tx);font:16px/1.4 -apple-system,system-ui,sans-serif;padding-top:env(safe-area-inset-top)}
+#app{padding:12px 12px calc(84px + env(safe-area-inset-bottom));max-width:560px;margin:auto}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px;border:1px solid var(--bd)}
+h2{font-size:17px;margin:0}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.mu{color:var(--mu);font-size:13px}
+.bar{height:8px;background:var(--bar);border-radius:4px;overflow:hidden;margin:4px 0}
+.bar i{display:block;height:100%;background:var(--ac)}
+.over i{background:var(--red)}.over b,.over .l{color:var(--red)}
+button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:var(--ac);color:#fff}
+button.g{background:transparent;color:var(--ac);border:1px solid var(--bd)}
+button.d{background:transparent;color:var(--red);padding:6px 10px}
+input,textarea{font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx)}
+label{display:block;font-size:13px;color:var(--mu);margin:10px 0 3px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;color:var(--mu);border-radius:0;padding:14px 0}
+nav button.on{color:var(--ac);font-weight:600}
+.ov{position:fixed;inset:0;background:#0008;display:flex;align-items:flex-end;z-index:5}
+.sh{background:var(--card);width:100%;max-width:560px;margin:auto;max-height:90%;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+.it{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--bd)}
+#scan{position:fixed;inset:0;background:#000;z-index:9;padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+#scan[hidden]{display:none}
+#reader{flex:1}
+</style></head><body>
+<div id="app"></div>
+<div id="modal"></div>
+<div id="scan" hidden><div id="reader"></div><button id="scanx" data-a="scanx">Отмена</button></div>
+<nav><button data-a="tab" data-t="0">Дневник</button><button data-a="tab" data-t="1">Продукты</button><button data-a="tab" data-t="2">Норма</button></nav>
+<script src="html5-qrcode.min.js"></script>
+<script>
+const KEY='kbju_v1',MEALS=['Завтрак','Обед','Ужин','Перекус'],
+F=[['kcal','Калории','ккал'],['p','Белки','г'],['f','Жиры','г'],['c','Углеводы','г'],['fi','Клетчатка','г']],
+PRE=['25,35,25,15','30,30,30,10','20,30,30,20'];
+let S={goal:{kcal:2000,p:100,f:70,c:250,fi:30},split:[25,35,25,15],products:[],log:{}},tab=0,cur={},sc=null;
+try{const r=localStorage.getItem(KEY);if(r)S=Object.assign(S,JSON.parse(r))}catch(e){}
+const $=s=>document.querySelector(s),
+esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),
+r1=n=>Math.round(n*10)/10,
+num=v=>{const x=parseFloat(String(v).replace(',','.'));return isFinite(x)&&x>=0?x:0},
+uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6),
+fmt=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'),
+today=()=>fmt(new Date());
+let day=today();
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Не удалось сохранить данные')}}
+function sum(es){const t={kcal:0,p:0,f:0,c:0,fi:0};es.forEach(e=>F.forEach(([k])=>t[k]+=e[k]));return t}
+function modal(h){$('#modal').innerHTML=h?`<div class="ov" data-a="close"><div class="sh">${h}</div></div>`:''}
+
+function stat(n,u,v,goal){
+  const left=goal-v,o=left<0,p=goal?Math.min(100,v/goal*100):0;
+  return `<div class="${o?'over':''}" style="margin-bottom:10px"><div class="row"><span>${n}</span><span><b>${r1(v)}</b> / ${r1(goal)} ${u}</span></div><div class="bar"><i style="width:${p}%"></i></div><div class="mu l">${o?'Перебор':'Осталось'}: ${r1(Math.abs(left))} ${u}</div></div>`}
+
+function dayView(){
+  const es=S.log[day]||[],t=sum(es),g=S.goal,
+  title=new Date(day+'T12:00').toLocaleDateString('ru-RU',{weekday:'short',day:'numeric',month:'long'})+(day==today()?' (сегодня)':'');
+  let h=`<div class="row card"><button class="g" data-a="dprev">‹</button><b>${title}</b><button class="g" data-a="dnext">›</button></div>`;
+  h+=`<div class="card"><h2 style="margin-bottom:10px">За день</h2>${F.map(([k,n,u])=>stat(n,u,t[k],g[k])).join('')}</div>`;
+  MEALS.forEach((m,i)=>{
+    const me=es.filter(e=>e.meal==i),mt=sum(me),sh=S.split[i]/100,
+    rem=k=>{const v=g[k]*sh-mt[k];return v<0?'перебор '+r1(-v):r1(v)};
+    h+=`<div class="card"><div class="row"><h2>${m}</h2><span class="mu">норма ${Math.round(g.kcal*sh)} ккал (${S.split[i]}%)</span></div>`;
+    h+=me.map(e=>`<div class="it"><div>${esc(e.name)}<div class="mu">${e.g} г: ${Math.round(e.kcal)} ккал, Б ${r1(e.p)}, Ж ${r1(e.f)}, У ${r1(e.c)}, Кл ${r1(e.fi)}</div></div><button class="d" data-a="del" data-id="${e.id}">✕</button></div>`).join('');
+    h+=`<div class="mu" style="margin:8px 0">Осталось на приём: ${rem('kcal')} ккал, Б ${rem('p')}, Ж ${rem('f')}, У ${rem('c')}, Кл ${rem('fi')}</div><button style="width:100%" data-a="add" data-m="${i}">+ Добавить продукт</button></div>`;
+  });
+  return h}
+
+function plist(q,act){
+  q=q.trim().toLowerCase();
+  const l=S.products.filter(p=>!q||p.name.toLowerCase().includes(q)||p.barcode.includes(q)).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+  return l.length?l.map(p=>`<div class="it" data-a="${act}" data-id="${p.id}"><div>${esc(p.name)}<div class="mu">на 100 г: ${p.kcal} ккал, Б ${p.p}, Ж ${p.f}, У ${p.c}, Кл ${p.fi}</div></div><span class="mu">${p.barcode?'▥':''}</span></div>`).join(''):'<div class="mu" style="padding-top:8px">Ничего нет. Добавьте продукт кнопкой «Новый».</div>'}
+
+function prodView(){
+  return `<div class="card"><div class="g2"><button data-a="newp">+ Новый</button><button class="g" data-a="scanp">Сканировать</button></div><label>Поиск по названию или штрихкоду</label><input data-list="#plist" data-act="editp"></div><div class="card" id="plist">${plist('','editp')}</div>`}
+
+function goalView(){
+  const g=S.goal;
+  return `<div class="card"><h2>Дневная норма</h2><div class="g2">${F.map(([k,n,u])=>`<div><label>${n}, ${u}</label><input id="g_${k}" inputmode="decimal" value="${g[k]}"></div>`).join('')}</div></div>
+<div class="card"><h2>Распределение по приёмам, %</h2><div class="g2">${MEALS.map((m,i)=>`<div><label>${m}</label><input id="s_${i}" inputmode="decimal" value="${S.split[i]}"></div>`).join('')}</div><div id="ssum" class="mu" style="margin:10px 0"></div><div class="mu">Быстрый выбор (завтрак / обед / ужин / перекус):</div><div class="g2" style="margin-top:6px">${PRE.map(p=>`<button class="g" data-a="pre" data-v="${p}">${p.replace(/,/g,' / ')}</button>`).join('')}</div></div>
+<button style="width:100%;margin-bottom:12px" data-a="saveg">Сохранить норму</button>
+<div class="card"><h2>Резервная копия</h2><div class="mu" style="margin:6px 0">Данные хранятся только в телефоне. Скопируйте их и сохраните, например, в заметки.</div><textarea id="bk" rows="3" placeholder="Сюда вставьте сохранённые данные для восстановления"></textarea><div class="g2" style="margin-top:8px"><button class="g" data-a="bkc">Скопировать данные</button><button class="g" data-a="bkr">Восстановить</button></div></div>`}
+
+function ssum(){const s=[0,1,2,3].reduce((a,i)=>a+num($('#s_'+i).value),0);$('#ssum').textContent='Сумма: '+r1(s)+'%'+(Math.abs(s-100)<.01?' ✓':' (должна быть 100)')}
+
+function render(){
+  $('#app').innerHTML=[dayView,prodView,goalView][tab]();
+  document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('on',i==tab));
+  if(tab==2)ssum()}
+
+function pickModal(m){
+  cur.meal=m;
+  modal(`<div class="row"><h2>${MEALS[m]}: добавить</h2><button class="d" data-a="close">✕</button></div><div class="g2" style="margin-top:10px"><button data-a="scanadd">Сканировать</button><button class="g" data-a="newadd">+ Новый</button></div><label>Поиск</label><input data-list="#alist" data-act="pick"><div id="alist">${plist('','pick')}</div>`)}
+
+function formModal(p,ret){
+  cur.ret=ret;cur.pid=p.id||null;
+  const f=k=>`<div><label>${k[1]}</label><input id="f_${k[0]}" inputmode="decimal" value="${p[k[0]]==null?'':p[k[0]]}"></div>`;
+  modal(`<h2>${p.id?'Продукт':'Новый продукт'}</h2><label>Название</label><input id="f_name" value="${esc(p.name)}"><label>Штрихкод</label><div class="row"><input id="f_bc" inputmode="numeric" value="${esc(p.barcode)}"><button class="g" data-a="scanbc">Скан</button></div><div class="mu" style="margin-top:12px">Пищевая ценность на 100 г</div><div class="g2">${F.map(([k,n])=>f([k,n])).join('')}</div><div class="g2" style="margin-top:14px"><button class="g" data-a="close">Отмена</button><button data-a="savep">Сохранить</button></div>${p.id?'<button class="d" style="margin-top:8px" data-a="delp">Удалить продукт</button>':''}`)}
+
+function gramsModal(p){
+  cur.p=p;
+  modal(`<h2>${esc(p.name)}</h2><div class="mu">на 100 г: ${p.kcal} ккал, Б ${p.p}, Ж ${p.f}, У ${p.c}, Кл ${p.fi}</div><label>Сколько грамм</label><input id="gr" inputmode="decimal" value="100"><div id="gp" class="mu" style="margin:10px 0"></div><div class="g2"><button class="g" data-a="close">Отмена</button><button data-a="addent">Добавить</button></div>`);
+  gprev()}
+function gprev(){const g=num($('#gr').value),p=cur.p;$('#gp').textContent=`${Math.round(p.kcal*g/100)} ккал, Б ${r1(p.p*g/100)}, Ж ${r1(p.f*g/100)}, У ${r1(p.c*g/100)}, Кл ${r1(p.fi*g/100)}`}
+
+function stopScan(){
+  $('#scan').hidden=true;const s=sc;sc=null;
+  return s?s.stop().then(()=>s.clear()).catch(()=>{}):Promise.resolve()}
+function scan(cb){
+  if(!window.Html5Qrcode)return alert('Сканер не загрузился. Проверьте, что файл html5-qrcode.min.js загружен.');
+  $('#scan').hidden=false;let done=false;
+  const X=Html5QrcodeSupportedFormats;
+  sc=new Html5Qrcode('reader',{formatsToSupport:[X.EAN_13,X.EAN_8,X.UPC_A,X.UPC_E,X.CODE_128],verbose:false});
+  sc.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:140}},code=>{
+    if(done)return;done=true;stopScan().then(()=>cb(code))},()=>{})
+  .catch(()=>{stopScan();alert('Нет доступа к камере. Разрешите её для этого сайта в настройках Safari.')})}
+const byBc=c=>S.products.find(p=>p.barcode==c),byId=i=>S.products.find(p=>p.id==i);
+
+const A={
+  tab:el=>{tab=+el.dataset.t;render();scrollTo(0,0)},
+  dprev:()=>shift(-1),dnext:()=>shift(1),
+  add:el=>pickModal(+el.dataset.m),
+  del:el=>{S.log[day]=(S.log[day]||[]).filter(e=>e.id!=el.dataset.id);save();render()},
+  newp:()=>formModal({name:'',barcode:''},'prod'),
+  newadd:()=>formModal({name:'',barcode:''},'add'),
+  editp:el=>formModal(byId(el.dataset.id),'prod'),
+  pick:el=>gramsModal(byId(el.dataset.id)),
+  scanp:()=>scan(c=>{const p=byBc(c);formModal(p||{name:'',barcode:c},'prod')}),
+  scanadd:()=>scan(c=>{const p=byBc(c);p?gramsModal(p):formModal({name:'',barcode:c},'add')}),
+  scanbc:()=>scan(c=>{$('#f_bc').value=c}),
+  scanx:()=>stopScan(),
+  close:()=>modal(''),
+  savep:()=>{
+    const name=$('#f_name').value.trim();if(!name)return alert('Введите название');
+    const bc=$('#f_bc').value.replace(/\D/g,''),d=bc&&S.products.find(x=>x.barcode==bc&&x.id!=cur.pid);
+    if(d)return alert('Этот штрихкод уже есть у продукта: '+d.name);
+    const p={id:cur.pid||uid(),name,barcode:bc};F.forEach(([k])=>p[k]=num($('#f_'+k).value));
+    const i=S.products.findIndex(x=>x.id==p.id);if(i<0)S.products.push(p);else S.products[i]=p;
+    save();if(cur.ret=='add')gramsModal(p);else{modal('');render()}},
+  delp:()=>{if(confirm('Удалить продукт из базы? Записи в дневнике сохранятся.')){S.products=S.products.filter(x=>x.id!=cur.pid);save();modal('');render()}},
+  addent:()=>{
+    const g=num($('#gr').value),p=cur.p;if(!g)return alert('Введите граммы');
+    const e={id:uid(),meal:cur.meal,name:p.name,g:r1(g)};F.forEach(([k])=>e[k]=p[k]*g/100);
+    (S.log[day]=S.log[day]||[]).push(e);save();modal('');render()},
+  pre:el=>el.dataset.v.split(',').forEach((v,i)=>$('#s_'+i).value=v)||ssum(),
+  saveg:()=>{
+    const sp=[0,1,2,3].map(i=>num($('#s_'+i).value));
+    if(Math.abs(sp.reduce((a,b)=>a+b,0)-100)>.01)return alert('Сумма процентов по приёмам должна быть 100');
+    F.forEach(([k])=>S.goal[k]=num($('#g_'+k).value));S.split=sp;save();tab=0;render();scrollTo(0,0)},
+  bkc:()=>{
+    const t=$('#bk');t.value=JSON.stringify(S);t.select();
+    (navigator.clipboard?navigator.clipboard.writeText(t.value):Promise.reject()).then(()=>alert('Скопировано. Сохраните текст в надёжное место.')).catch(()=>alert('Текст выделен. Скопируйте его вручную.'))},
+  bkr:()=>{
+    try{const d=JSON.parse($('#bk').value);if(!Array.isArray(d.products)||!d.log||!d.goal)throw 0;
+      if(!confirm('Заменить текущие данные восстановленными?'))return;
+      S=Object.assign({goal:S.goal,split:S.split,products:[],log:{}},d);save();render()}
+    catch(e){alert('Не удалось прочитать данные. Вставьте текст копии целиком.')}}
+};
+function shift(n){const d=new Date(day+'T12:00');d.setDate(d.getDate()+n);day=fmt(d);render()}
+
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-a]');
+  if(!el||(el.classList.contains('ov')&&e.target!==el))return;
+  const f=A[el.dataset.a];if(f)f(el)});
+document.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.dataset.list)$(t.dataset.list).innerHTML=plist(t.value,t.dataset.act);
+  else if(t.id=='gr')gprev();
+  else if(t.id&&t.id.startsWith('s_'))ssum()});
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
